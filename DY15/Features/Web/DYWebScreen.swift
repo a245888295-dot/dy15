@@ -118,23 +118,36 @@ struct DYWebScreen: View {
 
             Spacer()
 
-            Menu {
-                ForEach([CGFloat(0.8), 1.0, 1.25, 1.5], id: \.self) { value in
-                    Button("\(Int(value * 100))%") {
-                        zoom = value
-                        kernel.setZoom(value)
+            if mode == .desktop {
+                Menu {
+                    ForEach([CGFloat(0.8), 1.0, 1.25, 1.5], id: \.self) { value in
+                        Button("\(Int(value * 100))%") {
+                            zoom = value
+                            kernel.setZoom(value)
+                        }
                     }
+                    Button("刷新") { kernel.reload() }
+                    if kernel.webView.canGoBack {
+                        Button("网页后退") { kernel.webView.goBack() }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(Color.black.opacity(0.55)))
                 }
-                Button("刷新") { kernel.reload() }
-                if kernel.webView.canGoBack {
-                    Button("网页后退") { kernel.webView.goBack() }
+            } else {
+                Button {
+                    kernel.reload()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(Color.black.opacity(0.55)))
                 }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color.black.opacity(0.55)))
+                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 12)

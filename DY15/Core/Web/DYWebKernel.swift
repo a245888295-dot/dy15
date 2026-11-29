@@ -28,7 +28,8 @@ final class DYWebKernel: NSObject, WKNavigationDelegate, WKUIDelegate {
     static let shared = DYWebKernel()
 
     static let home = URL(string: "https://www.douyin.com/?recommend=1")!
-    static let loginPage = URL(string: "https://www.douyin.com/?recommend=1")!
+    /// 独立登录组件页：只有登录框，没有信息流。必须用这个，用首页会看到整个桌面版布局。
+    static let loginPage = URL(string: "https://www.douyin.com/login_page")!
     static let selfPage = URL(string: "https://www.douyin.com/user/self")!
 
     /// 当前页面缩放档（DouDuo 同款：桌面版布局按屏宽等比塞满）
@@ -188,7 +189,10 @@ final class DYWebKernel: NSObject, WKNavigationDelegate, WKUIDelegate {
     private static let bootstrapJS = #"""
     (() => {
       if (window.__dy15Boot) return; window.__dy15Boot = true;
+      // 手机 UA 下抖音给的是移动版布局，自带 viewport，再去改会整体错位
+      const mobile = /iPhone|iPod|Android/.test(navigator.userAgent) && !/Macintosh/.test(navigator.userAgent);
       window.__dy15Fix = (zoom, minW) => {
+        if (mobile) return;
         if (!document.head) return;
         const vw = window.innerWidth || 390;
         const uz = zoom || 1;

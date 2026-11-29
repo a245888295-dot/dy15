@@ -40,18 +40,17 @@ struct DYRootView: View {
         .preferredColorScheme(.dark)
         .statusBar(hidden: phase == .ready)
         .task { await boot() }
-        .sheet(isPresented: $showLogin) {
+        .fullScreenCover(isPresented: $showLogin) {
             DYWebScreen(title: "登录抖音",
                         url: DYWebKernel.loginPage,
-                        mode: .desktop,
-                        minWidth: 560,
+                        mode: .mobile,
                         watchLogin: true) {
                 loggedIn = DYClient.shared.isLoggedIn
                 feedToken = UUID()
             }
         }
-        .sheet(isPresented: $showMe) {
-            DYWebScreen(title: "我的主页", url: DYWebKernel.selfPage, mode: .desktop)
+        .fullScreenCover(isPresented: $showMe) {
+            DYWebScreen(title: "我的主页", url: DYWebKernel.selfPage, mode: .mobile)
         }
         .confirmationDialog("账号", isPresented: $showMenu, titleVisibility: .hidden) {
             Button("我的主页") { showMe = true }

@@ -95,12 +95,12 @@ struct DYVideoPage: View {
             }
             Button("取消", role: .cancel) {}
         }
-        .sheet(isPresented: $showAuthor) {
+        .fullScreenCover(isPresented: $showAuthor) {
             if let sec = aweme.author?.secUid,
                let url = URL(string: "https://www.douyin.com/user/\(sec)") {
                 DYWebScreen(title: aweme.author?.nickname ?? "作者主页",
                             url: url,
-                            mode: .desktop)
+                            mode: .mobile)
             }
         }
         .onChange(of: isActive) { active in
