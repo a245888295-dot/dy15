@@ -23,6 +23,7 @@ struct DYVideoPage: View {
     @State private var heartPoint = CGPoint.zero
 
     @State private var qualityLabel: String?
+    @State private var showAuthor = false
 
     var body: some View {
         ZStack {
@@ -94,6 +95,14 @@ struct DYVideoPage: View {
             }
             Button("取消", role: .cancel) {}
         }
+        .sheet(isPresented: $showAuthor) {
+            if let sec = aweme.author?.secUid,
+               let url = URL(string: "https://www.douyin.com/user/\(sec)") {
+                DYWebScreen(title: aweme.author?.nickname ?? "作者主页",
+                            url: url,
+                            mode: .desktop)
+            }
+        }
         .onChange(of: isActive) { active in
             if active {
                 startIfNeeded()
@@ -140,6 +149,7 @@ struct DYVideoPage: View {
             },
             onPressEnded: { cancelBoost() }
         )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var boostBadge: some View {
@@ -200,6 +210,15 @@ struct DYVideoPage: View {
             Text("@\(aweme.author?.nickname ?? "抖音用户")")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(.white)
+                .onTapGesture { showAuthor = true }
+                .overlay(alignment: .bottomLeading) {
+                    if aweme.author?.secUid != nil {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.35))
+                            .frame(height: 1)
+                            .offset(y: 3)
+                    }
+                }
 
             if let desc = aweme.desc, !desc.isEmpty {
                 Text(desc)

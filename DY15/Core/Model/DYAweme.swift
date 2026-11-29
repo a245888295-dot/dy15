@@ -3,17 +3,20 @@ import CoreGraphics
 
 struct DYAuthor: Decodable {
     let uid: String?
+    let secUid: String?
     let nickname: String?
     let avatar: String?
 
     enum CodingKeys: String, CodingKey {
         case uid, nickname
+        case secUid = "sec_uid"
         case avatarThumb = "avatar_thumb"
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         uid = c.dyString(.uid)
+        secUid = c.dyString(.secUid)
         nickname = c.dyString(.nickname)
         // avatar_thumb 与播放地址同构：{"url_list": [...], "uri": ...}
         avatar = (try? c.decode(DYPlayAddr.self, forKey: .avatarThumb))?.urlList.first
