@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 struct DYAuthor: Decodable {
     let uid: String?
@@ -32,27 +33,95 @@ struct DYPlayAddr: Decodable {
     }
 }
 
+struct DYBitRate: Decodable {
+    let gearName: String?
+    let bitRate: Int?
+    let playAddr: DYPlayAddr?
+
+    enum CodingKeys: String, CodingKey {
+        case gearName = "gear_name"
+        case bitRate = "bit_rate"
+        case playAddr = "play_addr"
+    }
+}
+
 struct DYVideo: Decodable {
     let playAddr: DYPlayAddr?
+    /// 单独给出的 H.264 版本，兼容性比默认（可能 HEVC）好。
+    let playAddrH264: DYPlayAddr?
+    let bitRates: [DYBitRate]
     let cover: DYPlayAddr?
     let duration: Int?
+    let width: Int?
+    let height: Int?
 
     enum CodingKeys: String, CodingKey {
         case playAddr = "play_addr"
+        case playAddrH264 = "play_addr_h264"
+        case bitRates = "bit_rate"
         case cover
         case duration
+        case width
+        case height
     }
 
-    /// 抖音返回的播放地址里 `playwm` 是带水印的，`play` 是无水印直链。
-    var bestURL: URL? {
-        guard let raw = playAddr?.urlList.first else { return nil }
-        let fixed = raw.replacingOccurrences(of: "/playwm/", with: "/play/")
-        return URL(string: fixed)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        playAddr = try? c.decode(DYPlayAddr.self, forKey: .playAddr)
+        playAddrH264 = try? c.decode(DYPlayAddr.self, forKey: .playAddrH264)
+        bitRates = (try? c.decode([DYBitRate].self, forKey: .bitRates)) ?? []
+        cover = try? c.decode(DYPlayAddr.self, forKey: .cover)
+        duration = try? c.decode(Int.self, forKey: .duration)
+        width = try? c.decode(Int.self, forKey: .width)
+        height = try? c.decode(Int.self, forKey: .height)
+    }
+
+    /// 按"实测可播率"排序的候选地址列表。
+    ///
+    /// 关键事实（沙箱内实测）：`play_addr.url_list` 第一条往往指向
+    /// `v26-web-prime.douyinvod.com` 的直链，服务端直接 403；
+    /// 而同一批里 `https://www.douyin.com/aweme/v1/play/?video_id=...`
+    /// 这条官方跳转链接会 302 到 `v26-web.douyinvod.com` 并返回 200 video/mp4。
+    /// 所以必须优先挑跳转链接，不能盲取第一条。
+    var playbackURLs: [URL] {
+        var ordered: [URL] = []
+
+        func push(_ raw: String?) {
+            guard let raw else { return }
+            let fixed = raw.replacingOccurrences(of: "/playwm/", with: "/play/")
+            guard let url = URL(string: fixed) else { return }
+            if !ordered.contains(url) { ordered.append(url) }
+        }
+
+        let main = playAddr?.urlList ?? []
+        let h264 = playAddrH264?.urlList ?? []
+        let fromBitRates = bitRates
+            .sorted { ($0.bitRate ?? .max) < ($1.bitRate ?? .max) }
+            .flatMap { $0.playAddr?.urlList ?? [] }
+
+        // 1) 官方跳转接口：最可靠
+        for raw in main + h264 + fromBitRates where raw.contains("/aweme/v1/play") {
+            push(raw)
+        }
+        // 2) H.264 直链
+        for raw in h264 { push(raw) }
+        // 3) 默认直链
+        for raw in main { push(raw) }
+        // 4) 各档码率的直链
+        for raw in fromBitRates { push(raw) }
+
+        return ordered
     }
 
     var coverURL: URL? {
         guard let raw = cover?.urlList.first else { return nil }
         return URL(string: raw)
+    }
+
+    /// 画面宽高比，用于首帧前先摆好位置，避免"先铺满再跳"。
+    var aspectRatio: CGFloat? {
+        guard let w = width, let h = height, w > 0, h > 0 else { return nil }
+        return CGFloat(w) / CGFloat(h)
     }
 }
 
