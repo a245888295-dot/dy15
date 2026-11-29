@@ -1,34 +1,29 @@
 import SwiftUI
 
-/// 单条视频页：画面 + 右侧操作栏 + 底部文案 + 进度条。
+/// 单条视频页：画面 + 右侧操作栏 + 底部文案。
 struct DYVideoPage: View {
     let aweme: DYAweme
     let isActive: Bool
 
     @StateObject private var box = DYPlayerBox()
-    @State private var started = false
+    @State private var loaded = false
 
     var body: some View {
         ZStack {
             Color.black
 
-            if let cover = aweme.video?.coverURL {
-                AsyncImage(url: cover) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFit()
-                    } else {
-                        Color.black
-                    }
-                }
-            }
+            coverLayer
 
             DYPlayerLayerView(player: box.player)
-                .opacity(box.isPlaying ? 1 : 0)
+                .opacity(box.isReady ? 1 : 0)
+                .animation(.easeOut(duration: 0.18), value: box.isReady)
 
-            // 点画面暂停/继续
+            // 透明层接点击：暂停 / 继续
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture { box.toggle() }
+
+            statusOverlay
 
             VStack {
                 Spacer()
@@ -45,17 +40,67 @@ struct DYVideoPage: View {
         .onChange(of: isActive) { active in
             if active {
                 startIfNeeded()
+                box.resume()
             } else {
                 box.pause()
             }
         }
-        .onAppear { if isActive { startIfNeeded() } }
+        .onAppear {
+            if isActive {
+                startIfNeeded()
+            }
+        }
+    }
+
+    private var coverLayer: some View {
+        Group {
+            if let cover = aweme.video?.coverURL {
+                AsyncImage(url: cover) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFit()
+                    } else {
+                        Color.black
+                    }
+                }
+            } else {
+                Color.black
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statusOverlay: some View {
+        if box.isFailed {
+            VStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 28))
+                    .foregroundColor(.white.opacity(0.75))
+                Text("这条视频取不到流")
+                    .font(.system(size: 13))
+                    .foregroundColor(.white.opacity(0.75))
+                Button("重试") { box.retry() }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 7)
+                    .background(Color.white.opacity(0.18))
+                    .clipShape(Capsule())
+            }
+            .padding(20)
+            .background(Color.black.opacity(0.55))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        } else if !box.isReady {
+            ProgressView()
+                .progressViewStyle(.circular)
+                .tint(.white)
+        }
     }
 
     private func startIfNeeded() {
-        guard !started, let url = aweme.video?.bestURL else { return }
-        started = true
-        box.load(url: url)
+        guard !loaded else { return }
+        loaded = true
+        let urls = aweme.video?.playbackURLs ?? []
+        box.load(urls: urls)
     }
 
     private var bottomInfo: some View {
@@ -69,7 +114,7 @@ struct DYVideoPage: View {
                     .foregroundColor(.white.opacity(0.92))
                     .lineLimit(3)
             }
-            if let play = aweme.statistics?.playCount {
+            if let play = aweme.statistics?.playCount, play > 0 {
                 Text("\(format(play)) 次播放")
                     .font(.system(size: 12))
                     .foregroundColor(.white.opacity(0.6))
