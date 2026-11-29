@@ -1,0 +1,47 @@
+name: DY15
+options:
+  bundleIdPrefix: me.dy15
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.7"
+    ENABLE_BITCODE: NO
+targets:
+  DY15:
+    type: application
+    platform: iOS
+    sources:
+      - path: DY15
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.dy15.app
+        PRODUCT_NAME: DY15
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGNING_ALLOWED: NO
+    info:
+      path: DY15/Info.plist
+      properties:
+        CFBundleDisplayName: DY15
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSPhotoLibraryAddUsageDescription: 保存视频到相册
+schemes:
+  DY15:
+    build:
+      targets:
+        DY15: all
+    run:
+      config: Release
