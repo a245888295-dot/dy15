@@ -1,18 +1,54 @@
 import SwiftUI
 import AVFoundation
 
-/// 一个播放器实例的薄封装：负责循环、进度、暂停。
-/// AVPlayer 用在 iOS 15 上没有任何兼容问题，抖音下发的是标准 mp4（H.264/H.265），不需要 VLC。
+/// 全局只配一次音频会话：不配的话静音键一开就没声音，熄屏也会断。
+enum DYAudio {
+    private static var configured = false
+
+    static func configure() {
+        guard !configured else { return }
+        configured = true
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback)
+        try? session.setActive(true)
+    }
+}
+
+/// 一个播放器实例的薄封装：多候选地址 + 失败自动换源 + 循环播放。
+///
+/// 之所以要"多候选"：抖音同一批 `url_list` 里既有 403 的 CDN 直链，
+/// 也有能 302 到可播地址的官方跳转链接，顺序不可靠，只能试。
 final class DYPlayerBox: ObservableObject {
     let player = AVPlayer()
-    @Published private(set) var isPlaying = false
 
-    private var endObserver: NSObjectProtocol?
-    private var timeObserver: Any?
+    /// 真正出画面了才为 true，UI 靠它决定要不要露出播放层。
+    @Published private(set) var isReady = false
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isFailed = false
     @Published private(set) var progress: Double = 0
 
+    private var candidates: [URL] = []
+    private var cursor = 0
+    private var attempts = 0
+    private var useProxy = false
+    private var wantsPlay = false
+
+    private var currentItem: AVPlayerItem?
+    private var statusObservation: NSKeyValueObservation?
+    private var endObserver: NSObjectProtocol?
+    private var timeObserver: Any?
+    private var watchdog: DispatchWorkItem?
+
+    /// 每个候选最多等这么久，超时就当作不可用换下一个。
+    private let perCandidateTimeout: TimeInterval = 6
+    /// 每个通道（直连 / 代理）最多试几个候选，避免一路试到底把用户等睡着。
+    private let maxAttemptsPerPass = 3
+
     init() {
+        DYAudio.configure()
         player.actionAtItemEnd = .none
+        player.automaticallyWaitsToMinimizeStalling = true
+
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: nil,
@@ -35,30 +71,130 @@ final class DYPlayerBox: ObservableObject {
     }
 
     deinit {
+        watchdog?.cancel()
+        statusObservation = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         if let timeObserver { player.removeTimeObserver(timeObserver) }
     }
 
-    func load(url: URL) {
-        let item = AVPlayerItem(url: url)
-        item.preferredForwardBufferDuration = 2
-        player.replaceCurrentItem(with: item)
-        player.play()
-        isPlaying = true
+    // MARK: - 装载
+
+    func load(urls: [URL]) {
+        guard !urls.isEmpty else {
+            isFailed = true
+            return
+        }
+        candidates = urls
+        cursor = 0
+        attempts = 0
+        useProxy = false
+        wantsPlay = true
+        isFailed = false
+        isReady = false
+        attempt()
     }
 
+    private func attempt() {
+        watchdog?.cancel()
+        statusObservation = nil
+
+        guard cursor < candidates.count, attempts < maxAttemptsPerPass else {
+            // 直连这一轮没成，换本地代理再来一轮
+            if !useProxy {
+                useProxy = true
+                cursor = 0
+                attempts = 0
+                attempt()
+            } else {
+                isReady = false
+                isPlaying = false
+                isFailed = true
+            }
+            return
+        }
+
+        attempts += 1
+        let url = candidates[cursor]
+        cursor += 1
+
+        let asset = useProxy ? DYMedia.proxiedAsset(url) : DYMedia.asset(url)
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 3
+        currentItem = item
+
+        statusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] item, _ in
+            DispatchQueue.main.async {
+                guard let self, self.currentItem === item else { return }
+                switch item.status {
+                case .readyToPlay:
+                    self.watchdog?.cancel()
+                    self.isReady = true
+                    self.isFailed = false
+                    if self.wantsPlay {
+                        self.player.play()
+                        self.isPlaying = true
+                    }
+                case .failed:
+                    self.advance()
+                default:
+                    break
+                }
+            }
+        }
+
+        player.replaceCurrentItem(with: item)
+        if wantsPlay { player.play(); isPlaying = true }
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.isReady, self.currentItem === item else { return }
+            self.advance()
+        }
+        watchdog = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + perCandidateTimeout, execute: work)
+    }
+
+    private func advance() {
+        watchdog?.cancel()
+        watchdog = nil
+        attempt()
+    }
+
+    // MARK: - 控制
+
     func toggle() {
+        guard isReady else { return }
         if isPlaying {
             player.pause()
+            wantsPlay = false
         } else {
             player.play()
+            wantsPlay = true
         }
         isPlaying.toggle()
     }
 
     func pause() {
+        wantsPlay = false
         player.pause()
         isPlaying = false
+    }
+
+    func resume() {
+        // 先记下"想播"，否则还没 ready 时切回来，等 ready 了也不会自动开始。
+        wantsPlay = true
+        guard isReady else { return }
+        player.play()
+        isPlaying = true
+    }
+
+    func retry() {
+        cursor = 0
+        attempts = 0
+        useProxy = false
+        isFailed = false
+        isReady = false
+        wantsPlay = true
+        attempt()
     }
 }
 
