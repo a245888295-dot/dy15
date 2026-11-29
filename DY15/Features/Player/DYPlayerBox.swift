@@ -26,8 +26,11 @@ final class DYPlayerBox: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var isFailed = false
     @Published private(set) var progress: Double = 0
+    /// 最近一次失败原因，直接显示在页面上，用户反馈时不用猜。
+    @Published private(set) var lastError: String?
 
     private var candidates: [URL] = []
+    private var currentURL: URL?
     private var cursor = 0
     private var attempts = 0
     private var useProxy = false
@@ -116,6 +119,7 @@ final class DYPlayerBox: ObservableObject {
         attempts += 1
         let url = candidates[cursor]
         cursor += 1
+        currentURL = url
 
         let asset = useProxy ? DYMedia.proxiedAsset(url) : DYMedia.asset(url)
         let item = AVPlayerItem(asset: asset)
@@ -135,6 +139,7 @@ final class DYPlayerBox: ObservableObject {
                         self.isPlaying = true
                     }
                 case .failed:
+                    self.lastError = item.error?.localizedDescription ?? "解码失败"
                     self.advance()
                 default:
                     break
@@ -147,6 +152,7 @@ final class DYPlayerBox: ObservableObject {
 
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.isReady, self.currentItem === item else { return }
+            self.lastError = "连接超时（\(url.host ?? "未知域名")）"
             self.advance()
         }
         watchdog = work

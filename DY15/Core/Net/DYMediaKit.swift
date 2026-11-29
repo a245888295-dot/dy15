@@ -160,6 +160,25 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionD
         peek(dataTask.taskIdentifier)?.dataRequest?.respond(with: data)
     }
 
+    /// `aweme/v1/play` 会 302 到 CDN，跨域后系统会重建请求。
+    /// 不手动贴回去，跳转后的请求就丢了 Referer，直接 403。
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        var forwarded = request
+        for (key, value) in headers {
+            forwarded.setValue(value, forHTTPHeaderField: key)
+        }
+        if let range = task.originalRequest?.value(forHTTPHeaderField: "Range") {
+            forwarded.setValue(range, forHTTPHeaderField: "Range")
+        }
+        completionHandler(forwarded)
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let loadingRequest = take(task.taskIdentifier) else { return }
         if let error {

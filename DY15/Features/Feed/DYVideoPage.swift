@@ -78,6 +78,14 @@ struct DYVideoPage: View {
                 Text("这条视频取不到流")
                     .font(.system(size: 13))
                     .foregroundColor(.white.opacity(0.75))
+                if let reason = box.lastError {
+                    Text(reason)
+                        .font(.system(size: 10))
+                        .foregroundColor(.white.opacity(0.45))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .padding(.horizontal, 6)
+                }
                 Button("重试") { box.retry() }
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.white)
