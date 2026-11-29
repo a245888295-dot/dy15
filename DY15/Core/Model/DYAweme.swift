@@ -118,10 +118,45 @@ struct DYVideo: Decodable {
         return URL(string: raw)
     }
 
+    /// 可选清晰度。同一档位在 `bit_rate` 里可能出现多次，按显示名去重、留码率高的那个。
+    var qualityOptions: [DYQuality] {
+        var best: [String: DYQuality] = [:]
+        for rate in bitRates {
+            guard let gear = rate.gearName, !gear.isEmpty else { continue }
+            let urls = rate.playAddr?.urlList ?? []
+            guard let raw = urls.first(where: { $0.contains("/aweme/v1/play") }) ?? urls.first,
+                  let url = URL(string: raw) else { continue }
+            let label = DYQuality.displayName(for: gear)
+            let bitRate = rate.bitRate ?? 0
+            if let existing = best[label], existing.bitRate >= bitRate { continue }
+            best[label] = DYQuality(label: label, url: url, bitRate: bitRate)
+        }
+        // 码率从高到低排，最上面是"最高画质"
+        return best.values.sorted { $0.bitRate > $1.bitRate }
+    }
+
     /// 画面宽高比，用于首帧前先摆好位置，避免"先铺满再跳"。
     var aspectRatio: CGFloat? {
         guard let w = width, let h = height, w > 0, h > 0 else { return nil }
         return CGFloat(w) / CGFloat(h)
+    }
+}
+
+struct DYQuality: Identifiable, Equatable {
+    let label: String
+    let url: URL
+    let bitRate: Int
+
+    var id: String { label }
+
+    static func displayName(for gear: String) -> String {
+        if gear.contains("1440") { return "2K" }
+        if gear.contains("1080") { return "1080P" }
+        if gear.contains("720") { return "720P" }
+        if gear.contains("540") { return "540P" }
+        if gear.contains("480") { return "480P" }
+        if gear.contains("360") { return "360P" }
+        return gear
     }
 }
 

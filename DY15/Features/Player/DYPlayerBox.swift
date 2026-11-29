@@ -37,6 +37,8 @@ final class DYPlayerBox: ObservableObject {
     private var wantsPlay = false
 
     private var currentItem: AVPlayerItem?
+    /// 切清晰度时记住原播放位置，等新地址 ready 后跳回去。
+    private var pendingSeek: CMTime?
     private var statusObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
     private var timeObserver: Any?
@@ -134,6 +136,10 @@ final class DYPlayerBox: ObservableObject {
                     self.watchdog?.cancel()
                     self.isReady = true
                     self.isFailed = false
+                    if let seek = self.pendingSeek {
+                        self.player.seek(to: seek, toleranceBefore: .zero, toleranceAfter: .zero)
+                        self.pendingSeek = nil
+                    }
                     if self.wantsPlay {
                         self.player.play()
                         self.isPlaying = true
@@ -166,6 +172,27 @@ final class DYPlayerBox: ObservableObject {
     }
 
     // MARK: - 控制
+
+    /// 长按加速：按住 2 倍速，松手恢复。暂停状态下不动。
+    func boost(_ on: Bool) {
+        guard isReady, isPlaying else { return }
+        player.rate = on ? 2.0 : 1.0
+    }
+
+    /// 切清晰度：换一条地址重新起播，位置保持不变。
+    func switchQuality(to url: URL) {
+        guard isReady else { return }
+        pendingSeek = player.currentTime()
+        candidates = [url]
+        cursor = 0
+        attempts = 0
+        useProxy = false
+        isReady = false
+        isFailed = false
+        lastError = nil
+        wantsPlay = true
+        attempt()
+    }
 
     func toggle() {
         guard isReady else { return }

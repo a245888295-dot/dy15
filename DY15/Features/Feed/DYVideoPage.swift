@@ -1,12 +1,28 @@
 import SwiftUI
+import UIKit
+import AVFoundation
 
-/// 单条视频页：画面 + 右侧操作栏 + 底部文案。
+/// 单条视频页：画面 + 手势 + 右侧操作栏 + 底部文案。
 struct DYVideoPage: View {
     let aweme: DYAweme
     let isActive: Bool
 
     @StateObject private var box = DYPlayerBox()
     @State private var loaded = false
+
+    @State private var showComments = false
+    @State private var showQuality = false
+    @State private var toast: String?
+    @State private var toastToken = 0
+
+    @State private var liked = false
+    @State private var likeDelta = 0
+    @State private var heartBurst = false
+
+    @State private var boosting = false
+    @State private var boostWork: DispatchWorkItem?
+
+    @State private var qualityLabel: String?
 
     var body: some View {
         ZStack {
@@ -18,12 +34,21 @@ struct DYVideoPage: View {
                 .opacity(box.isReady ? 1 : 0)
                 .animation(.easeOut(duration: 0.18), value: box.isReady)
 
-            // 透明层接点击：暂停 / 继续
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture { box.toggle() }
+            gestureLayer
 
             statusOverlay
+
+            if boosting {
+                boostBadge
+            }
+
+            if heartBurst {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 96))
+                    .foregroundColor(.white.opacity(0.9))
+                    .shadow(color: .black.opacity(0.35), radius: 12)
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+            }
 
             VStack {
                 Spacer()
@@ -34,23 +59,54 @@ struct DYVideoPage: View {
                 Spacer()
                 actionRail
             }
-            .padding(.trailing, 12)
-            .padding(.bottom, 120)
+            .padding(.trailing, 10)
+            .padding(.bottom, 128)
+
+            if let toast {
+                VStack {
+                    Spacer()
+                    Text(toast)
+                        .font(.system(size: 13))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(Color.black.opacity(0.7))
+                        .clipShape(Capsule())
+                        .padding(.bottom, 170)
+                    Spacer()
+                }
+                .transition(.opacity)
+            }
+
+            if showComments {
+                DYCommentsView(awemeID: aweme.awemeId) {
+                    showComments = false
+                }
+                .transition(.move(edge: .bottom))
+                .zIndex(20)
+            }
+        }
+        .confirmationDialog("清晰度", isPresented: $showQuality, titleVisibility: .visible) {
+            ForEach(qualities) { quality in
+                Button(quality.label) { switchQuality(to: quality) }
+            }
+            Button("取消", role: .cancel) {}
         }
         .onChange(of: isActive) { active in
             if active {
                 startIfNeeded()
                 box.resume()
             } else {
+                cancelBoost()
                 box.pause()
             }
         }
         .onAppear {
-            if isActive {
-                startIfNeeded()
-            }
+            if isActive { startIfNeeded() }
         }
     }
+
+    // MARK: - 画面
 
     private var coverLayer: some View {
         Group {
@@ -66,6 +122,45 @@ struct DYVideoPage: View {
                 Color.black
             }
         }
+    }
+
+    /// 手势都挂在这一层：单击暂停、双击点赞、长按加速。
+    private var gestureLayer: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                doubleTapLike()
+            }
+            .onTapGesture {
+                box.toggle()
+            }
+            .onLongPressGesture(minimumDuration: 0.28, maximumDistance: 30, pressing: { pressing in
+                if pressing {
+                    let work = DispatchWorkItem {
+                        boosting = true
+                        box.boost(true)
+                    }
+                    boostWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+                } else {
+                    cancelBoost()
+                }
+            }, perform: {})
+    }
+
+    private var boostBadge: some View {
+        VStack(spacing: 4) {
+            Image(systemName: "forward.fill")
+                .font(.system(size: 18))
+            Text("2 倍速播放中")
+                .font(.system(size: 11, weight: .medium))
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(Color.black.opacity(0.45))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .offset(y: -60)
     }
 
     @ViewBuilder
@@ -104,57 +199,182 @@ struct DYVideoPage: View {
         }
     }
 
-    private func startIfNeeded() {
-        guard !loaded else { return }
-        loaded = true
-        let urls = aweme.video?.playbackURLs ?? []
-        box.load(urls: urls)
-    }
+    // MARK: - 底部信息
 
     private var bottomInfo: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             Text("@\(aweme.author?.nickname ?? "抖音用户")")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(.white)
+
             if let desc = aweme.desc, !desc.isEmpty {
                 Text(desc)
                     .font(.system(size: 14))
                     .foregroundColor(.white.opacity(0.92))
                     .lineLimit(3)
             }
-            if let play = aweme.statistics?.playCount, play > 0 {
-                Text("\(format(play)) 次播放")
-                    .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.6))
+
+            HStack(spacing: 10) {
+                if let label = qualityLabel ?? qualities.first?.label {
+                    Button {
+                        showQuality = true
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "rectangle.on.rectangle")
+                                .font(.system(size: 10))
+                            Text(label)
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundColor(.white.opacity(0.85))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.white.opacity(0.16))
+                        .clipShape(Capsule())
+                    }
+                }
+
+                if let play = aweme.statistics?.playCount, play > 0 {
+                    Text("\(format(play)) 次播放")
+                        .font(.system(size: 11))
+                        .foregroundColor(.white.opacity(0.55))
+                }
             }
+            .padding(.top, 1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
-        .padding(.bottom, 28)
+        .padding(.bottom, 30)
         .background(
-            LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 160)
-                .offset(y: 80)
+            LinearGradient(colors: [.clear, .black.opacity(0.58)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 170)
+                .offset(y: 85)
         )
     }
 
+    // MARK: - 右侧操作栏
+
     private var actionRail: some View {
-        VStack(spacing: 22) {
-            railItem(icon: "heart.fill", text: format(aweme.statistics?.diggCount ?? 0))
-            railItem(icon: "bubble.right.fill", text: format(aweme.statistics?.commentCount ?? 0))
-            railItem(icon: "arrowshape.turn.up.right.fill", text: format(aweme.statistics?.shareCount ?? 0))
+        VStack(spacing: 20) {
+            Button(action: toggleLike) {
+                railItem(icon: liked ? "heart.fill" : "heart",
+                         color: liked ? Color(red: 1, green: 0.24, blue: 0.35) : .white,
+                         text: format(max(0, (aweme.statistics?.diggCount ?? 0) + likeDelta)))
+            }
+            .buttonStyle(.plain)
+
+            Button { showComments = true } label: {
+                railItem(icon: "bubble.right.fill", color: .white,
+                         text: format(aweme.statistics?.commentCount ?? 0))
+            }
+            .buttonStyle(.plain)
+
+            Button(action: copyLink) {
+                railItem(icon: "arrowshape.turn.up.right.fill", color: .white,
+                         text: format(aweme.statistics?.shareCount ?? 0))
+            }
+            .buttonStyle(.plain)
         }
     }
 
-    private func railItem(icon: String, text: String) -> some View {
+    private func railItem(icon: String, color: Color, text: String) -> some View {
         VStack(spacing: 3) {
             Image(systemName: icon)
-                .font(.system(size: 26))
-                .foregroundColor(.white)
-                .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+                .font(.system(size: 27))
+                .foregroundColor(color)
+                .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
             Text(text)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(.white)
+                .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
+        }
+        .frame(width: 46)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: - 行为
+
+    private var qualities: [DYQuality] {
+        aweme.video?.qualityOptions ?? []
+    }
+
+    private func startIfNeeded() {
+        guard !loaded else { return }
+        loaded = true
+        box.load(urls: aweme.video?.playbackURLs ?? [])
+    }
+
+    private func cancelBoost() {
+        boostWork?.cancel()
+        boostWork = nil
+        if boosting {
+            boosting = false
+            box.boost(false)
+        }
+    }
+
+    private func switchQuality(to quality: DYQuality) {
+        guard box.isReady else {
+            toastNow("视频还没准备好")
+            return
+        }
+        qualityLabel = quality.label
+        box.switchQuality(to: quality.url)
+        toastNow("已切到 \(quality.label)")
+    }
+
+    private func doubleTapLike() {
+        if !liked {
+            toggleLike()
+        }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.55)) {
+            heartBurst = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+            withAnimation(.easeOut(duration: 0.2)) {
+                heartBurst = false
+            }
+        }
+    }
+
+    private func toggleLike() {
+        let target = !liked
+        liked = target
+        likeDelta += target ? 1 : -1
+
+        if !DYClient.shared.isLoggedIn {
+            toastNow("点赞需要先登录（右上角头像）")
+            liked = !target
+            likeDelta += target ? -1 : 1
+            return
+        }
+
+        Task {
+            do {
+                try await DYClient.shared.digg(awemeID: aweme.awemeId, like: target)
+            } catch {
+                await MainActor.run {
+                    liked = !target
+                    likeDelta += target ? -1 : 1
+                    toastNow(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func copyLink() {
+        let link = "https://www.douyin.com/video/\(aweme.awemeId)"
+        UIPasteboard.general.string = link
+        toastNow("链接已复制")
+    }
+
+    private func toastNow(_ text: String) {
+        toastToken += 1
+        let token = toastToken
+        withAnimation(.easeOut(duration: 0.15)) { toast = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            if token == toastToken {
+                withAnimation(.easeIn(duration: 0.2)) { toast = nil }
+            }
         }
     }
 
