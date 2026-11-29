@@ -1,0 +1,51 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Show deployment target
+        run: grep -n "IPHONEOS_DEPLOYMENT_TARGET" DY15.xcodeproj/project.pbxproj | head -3
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project DY15.xcodeproj \
+            -scheme DY15 \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee build.log | tail -40
+
+      - name: Package unsigned IPA
+        run: |
+          APP="build/Build/Products/Release-iphoneos/DY15.app"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry DY15-unsigned.ipa Payload
+          echo "== MinimumOSVersion =="
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist"
+          du -h DY15-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DY15-unsigned
+          path: DY15-unsigned.ipa
