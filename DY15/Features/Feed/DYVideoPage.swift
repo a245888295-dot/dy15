@@ -1,0 +1,112 @@
+import SwiftUI
+
+/// 单条视频页：画面 + 右侧操作栏 + 底部文案 + 进度条。
+struct DYVideoPage: View {
+    let aweme: DYAweme
+    let isActive: Bool
+
+    @StateObject private var box = DYPlayerBox()
+    @State private var started = false
+
+    var body: some View {
+        ZStack {
+            Color.black
+
+            if let cover = aweme.video?.coverURL {
+                AsyncImage(url: cover) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFit()
+                    } else {
+                        Color.black
+                    }
+                }
+            }
+
+            DYPlayerLayerView(player: box.player)
+                .opacity(box.isPlaying ? 1 : 0)
+
+            // 点画面暂停/继续
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { box.toggle() }
+
+            VStack {
+                Spacer()
+                bottomInfo
+            }
+
+            HStack {
+                Spacer()
+                actionRail
+            }
+            .padding(.trailing, 12)
+            .padding(.bottom, 120)
+        }
+        .onChange(of: isActive) { active in
+            if active {
+                startIfNeeded()
+            } else {
+                box.pause()
+            }
+        }
+        .onAppear { if isActive { startIfNeeded() } }
+    }
+
+    private func startIfNeeded() {
+        guard !started, let url = aweme.video?.bestURL else { return }
+        started = true
+        box.load(url: url)
+    }
+
+    private var bottomInfo: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("@\(aweme.author?.nickname ?? "抖音用户")")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(.white)
+            if let desc = aweme.desc, !desc.isEmpty {
+                Text(desc)
+                    .font(.system(size: 14))
+                    .foregroundColor(.white.opacity(0.92))
+                    .lineLimit(3)
+            }
+            if let play = aweme.statistics?.playCount {
+                Text("\(format(play)) 次播放")
+                    .font(.system(size: 12))
+                    .foregroundColor(.white.opacity(0.6))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 28)
+        .background(
+            LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 160)
+                .offset(y: 80)
+        )
+    }
+
+    private var actionRail: some View {
+        VStack(spacing: 22) {
+            railItem(icon: "heart.fill", text: format(aweme.statistics?.diggCount ?? 0))
+            railItem(icon: "bubble.right.fill", text: format(aweme.statistics?.commentCount ?? 0))
+            railItem(icon: "arrowshape.turn.up.right.fill", text: format(aweme.statistics?.shareCount ?? 0))
+        }
+    }
+
+    private func railItem(icon: String, text: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.system(size: 26))
+                .foregroundColor(.white)
+                .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+            Text(text)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.white)
+        }
+    }
+
+    private func format(_ value: Int) -> String {
+        if value >= 10_000 { return String(format: "%.1fw", Double(value) / 10_000) }
+        return String(value)
+    }
+}
