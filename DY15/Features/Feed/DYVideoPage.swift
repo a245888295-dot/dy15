@@ -20,7 +20,7 @@ struct DYVideoPage: View {
     @State private var heartBurst = false
 
     @State private var boosting = false
-    @State private var boostWork: DispatchWorkItem?
+    @State private var heartPoint = CGPoint.zero
 
     @State private var qualityLabel: String?
 
@@ -47,6 +47,8 @@ struct DYVideoPage: View {
                     .font(.system(size: 96))
                     .foregroundColor(.white.opacity(0.9))
                     .shadow(color: .black.opacity(0.35), radius: 12)
+                    .position(x: heartPoint.x, y: heartPoint.y)
+                    .allowsHitTesting(false)
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
             }
 
@@ -124,28 +126,20 @@ struct DYVideoPage: View {
         }
     }
 
-    /// 手势都挂在这一层：单击暂停、双击点赞、长按加速。
+    /// 手势交给 UIKit 仲裁：单击暂停、双击点赞（红心落在手指处）、长按 2 倍速。
     private var gestureLayer: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) {
+        DYGestureHost(
+            onSingleTap: { box.toggle() },
+            onDoubleTap: { point in
+                heartPoint = point
                 doubleTapLike()
-            }
-            .onTapGesture {
-                box.toggle()
-            }
-            .onLongPressGesture(minimumDuration: 0.28, maximumDistance: 30, pressing: { pressing in
-                if pressing {
-                    let work = DispatchWorkItem {
-                        boosting = true
-                        box.boost(true)
-                    }
-                    boostWork = work
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
-                } else {
-                    cancelBoost()
-                }
-            }, perform: {})
+            },
+            onPressBegan: {
+                boosting = true
+                box.boost(true)
+            },
+            onPressEnded: { cancelBoost() }
+        )
     }
 
     private var boostBadge: some View {
@@ -304,8 +298,6 @@ struct DYVideoPage: View {
     }
 
     private func cancelBoost() {
-        boostWork?.cancel()
-        boostWork = nil
         if boosting {
             boosting = false
             box.boost(false)

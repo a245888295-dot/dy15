@@ -40,6 +40,15 @@ final class DYSessionStore {
         DYIdentity.uifid(in: cookies) != nil && cookies["ttwid"] != nil
     }
 
+    /// 真登录（不是访客）：sessionid 只有走完登录流程才会下发。
+    var hasLoginCookie: Bool {
+        !(cookies["sessionid"] ?? cookies["sid_tt"] ?? "").isEmpty
+    }
+
+    func setLoggedInFlag(_ value: Bool) {
+        UserDefaults.standard.set(value, forKey: "dy.loggedIn")
+    }
+
     var cookieHeader: String {
         cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
     }

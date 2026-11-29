@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 @main
 struct DY15App: App {
@@ -18,6 +19,8 @@ struct DYRootView: View {
     @State private var phase: Phase = .booting
     @State private var refreshing = false
     @State private var showLogin = false
+    @State private var showMe = false
+    @State private var showMenu = false
     @State private var feedToken = UUID()
     @State private var loggedIn = DYClient.shared.isLoggedIn
 
@@ -38,11 +41,23 @@ struct DYRootView: View {
         .statusBar(hidden: phase == .ready)
         .task { await boot() }
         .sheet(isPresented: $showLogin) {
-            DYLoginView {
-                showLogin = false
+            DYWebScreen(title: "登录抖音",
+                        url: DYWebKernel.loginPage,
+                        mode: .desktop,
+                        watchLogin: true) {
                 loggedIn = DYClient.shared.isLoggedIn
                 feedToken = UUID()
             }
+        }
+        .sheet(isPresented: $showMe) {
+            DYWebScreen(title: "我的主页", url: DYWebKernel.selfPage, mode: .desktop)
+        }
+        .confirmationDialog("账号", isPresented: $showMenu, titleVisibility: .hidden) {
+            Button("我的主页") { showMe = true }
+            Button("重新登录") { showLogin = true }
+            Button("刷新推荐") { refresh() }
+            Button("退出登录", role: .destructive) { logout() }
+            Button("取消", role: .cancel) {}
         }
     }
 
@@ -72,7 +87,9 @@ struct DYRootView: View {
             .padding(.top, 54)
             .padding(.trailing, 14)
             .contentShape(Circle())
-            .onTapGesture { showLogin = true }
+            .onTapGesture {
+                if loggedIn { showMenu = true } else { showLogin = true }
+            }
             .simultaneousGesture(
                 LongPressGesture(minimumDuration: 0.55).onEnded { _ in refresh() }
             )
@@ -95,6 +112,22 @@ struct DYRootView: View {
             await MainActor.run {
                 refreshing = false
                 loggedIn = DYClient.shared.isLoggedIn
+                feedToken = UUID()
+            }
+        }
+    }
+
+    /// 退出登录：把抖音域的 Cookie 全删掉，原生池一起清空。
+    /// 之后仍能刷推荐流（访客态），只是点赞/评论要重新登录。
+    private func logout() {
+        let store = WKWebsiteDataStore.default()
+        store.httpCookieStore.getAllCookies { list in
+            for cookie in list where cookie.domain.contains("douyin") {
+                store.httpCookieStore.delete(cookie)
+            }
+            DYSessionStore.shared.clear()
+            DispatchQueue.main.async {
+                loggedIn = false
                 feedToken = UUID()
             }
         }
