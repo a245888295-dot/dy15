@@ -10,43 +10,89 @@ struct DY15App: App {
 }
 
 struct DYRootView: View {
-    @State private var authed = DYSessionStore.shared.hasSession
-    @State private var reminting = false
+    private enum Phase {
+        case booting
+        case ready
+    }
+
+    @State private var phase: Phase = .booting
+    @State private var refreshing = false
+    @State private var showLogin = false
+    @State private var feedToken = UUID()
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            if authed {
+            Color.black.ignoresSafeArea()
+
+            switch phase {
+            case .booting:
+                bootView
+            case .ready:
                 DYFeedView()
+                    .id(feedToken)
                 overlayButton
-            } else {
-                DYLoginView { authed = true }
             }
         }
         .preferredColorScheme(.dark)
-        .statusBar(hidden: authed)
+        .statusBar(hidden: phase == .ready)
+        .task { await boot() }
+        .sheet(isPresented: $showLogin) {
+            DYLoginView {
+                showLogin = false
+                feedToken = UUID()
+            }
+        }
     }
 
-    /// 会话过期（空白流 / 403）时的兜底入口：重新走一次离屏 WebView 取 Cookie。
-    private var overlayButton: some View {
-        Button {
-            guard !reminting else { return }
-            reminting = true
-            Task {
-                let jar = await DYCookieMinter().mint()
-                await MainActor.run {
-                    reminting = false
-                    if DYIdentity.uifid(in: jar) == nil { authed = false }
-                }
-            }
-        } label: {
-            Image(systemName: reminting ? "arrow.triangle.2.circlepath" : "person.crop.circle")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(.white.opacity(0.75))
-                .padding(10)
-                .background(Color.black.opacity(0.25))
-                .clipShape(Circle())
+    private var bootView: some View {
+        VStack(spacing: 14) {
+            ProgressView()
+                .progressViewStyle(.circular)
+                .tint(.white)
+            Text("正在准备…")
+                .font(.system(size: 13))
+                .foregroundColor(.white.opacity(0.6))
         }
-        .padding(.top, 54)
-        .padding(.trailing, 14)
+    }
+
+    /// 右上角常驻：点一下 = 重新取票并刷新信息流（Cookie 过期时用）；
+    /// 长按 = 打开登录页。
+    private var overlayButton: some View {
+        Image(systemName: refreshing ? "arrow.triangle.2.circlepath" : "person.crop.circle")
+            .font(.system(size: 20, weight: .semibold))
+            .foregroundColor(.white.opacity(0.78))
+            .padding(9)
+            .background(Color.black.opacity(0.28))
+            .clipShape(Circle())
+            .rotationEffect(.degrees(refreshing ? 360 : 0))
+            .animation(refreshing ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: refreshing)
+            .padding(.top, 54)
+            .padding(.trailing, 14)
+            .contentShape(Circle())
+            .onTapGesture { refresh() }
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.55).onEnded { _ in showLogin = true }
+            )
+    }
+
+    private func boot() async {
+        if DYSessionStore.shared.hasSession {
+            phase = .ready
+            return
+        }
+        _ = await DYCookieMinter().mint(timeout: 12)
+        phase = .ready
+    }
+
+    private func refresh() {
+        guard !refreshing else { return }
+        refreshing = true
+        Task {
+            _ = await DYCookieMinter().mint(timeout: 12)
+            await MainActor.run {
+                refreshing = false
+                feedToken = UUID()
+            }
+        }
     }
 }
