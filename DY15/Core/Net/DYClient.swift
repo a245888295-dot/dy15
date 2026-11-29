@@ -142,7 +142,8 @@ final class DYClient {
         ]
         let payload = try await sendRaw(path: "/aweme/v1/web/commit/item/digg/", params: params,
                                         paramsInQuery: false, referer: "https://www.douyin.com/video/\(awemeID)")
-        guard let dict = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
+        guard let object = try? JSONSerialization.jsonObject(with: payload),
+              let dict = object as? [String: Any] else {
             throw DYError.decode("点赞返回非 JSON")
         }
         let code = (dict["status_code"] as? Int) ?? -1
@@ -162,7 +163,8 @@ final class DYClient {
         guard !data.isEmpty else { throw DYError.empty }
 
         // 抖音在业务拒绝时也返回 200，真正的结果在 status_code 里。
-        if let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        if let object = try? JSONSerialization.jsonObject(with: data),
+           let dict = object as? [String: Any],
            let code = dict["status_code"] as? Int, code != 0 {
             if code == 8 { throw DYError.needLogin }
             throw DYError.rejected("接口返回 status_code=\(code)")
