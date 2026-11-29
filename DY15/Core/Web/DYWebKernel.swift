@@ -29,7 +29,8 @@ final class DYWebKernel: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     static let home = URL(string: "https://www.douyin.com/?recommend=1")!
     /// 独立登录组件页：只有登录框，没有信息流。必须用这个，用首页会看到整个桌面版布局。
-    static let loginPage = URL(string: "https://www.douyin.com/login_page")!
+    /// service 参数是 DouDuo 同款：告诉登录组件登录成功后回跳到 douyin.com，缺了它会走另一套校验。
+    static let loginPage = URL(string: "https://www.douyin.com/login_page?service=https%3A%2F%2Fwww.douyin.com")!
     static let selfPage = URL(string: "https://www.douyin.com/user/self")!
 
     /// 当前页面缩放档（DouDuo 同款：桌面版布局按屏宽等比塞满）
@@ -216,6 +217,22 @@ final class DYWebKernel: NSObject, WKNavigationDelegate, WKUIDelegate {
         const v = e.target;
         if (v && v.tagName === 'VIDEO') { try { v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); } catch (_) {} }
       }, true);
+      // 风控拦截页「使用原设备扫码」：自动点掉左上角「返回」，退回手机号验证码登录。
+      // 真必须扫码的账号点几次还是会弹回来，所以最多试 3 次就停手，不跟它死磕。
+      window.__dy15Esc = 0;
+      setInterval(() => {
+        if (window.__dy15Esc >= 3 || !document.body) return;
+        const text = document.body.innerText || '';
+        if (!text.includes('使用原设备扫码')) return;
+        const hit = [...document.querySelectorAll('div,span,a,button')].find(e => {
+          const s = (e.innerText || '').trim();
+          return s === '返回' && e.childElementCount <= 1;
+        });
+        if (!hit) return;
+        window.__dy15Esc++;
+        try { (hit.closest('button') || hit.parentElement || hit).click(); } catch (_) {}
+        try { hit.click(); } catch (_) {}
+      }, 1200);
     })();
     """#
 }
