@@ -31,6 +31,8 @@ struct DYWebScreen: View {
     let title: String
     let url: URL
     var mode: DYWebMode = .desktop
+    /// 布局最小宽度：登录页窄一点，登录框才不会被压成一条缝
+    var minWidth: CGFloat = 760
     /// 登录页为 true：一登进去就自动关，并把登录态交回给上层
     var watchLogin: Bool = false
     var onLogin: (() -> Void)? = nil
@@ -67,7 +69,7 @@ struct DYWebScreen: View {
             }
         }
         .onAppear {
-            kernel.open(url, mode: mode)
+            kernel.open(url, mode: mode, minWidth: minWidth)
             kernel.onSessionChange = { now in
                 loggedIn = now
                 guard watchLogin else { return }

@@ -31,8 +31,10 @@ final class DYWebKernel: NSObject, WKNavigationDelegate, WKUIDelegate {
     static let loginPage = URL(string: "https://www.douyin.com/?recommend=1")!
     static let selfPage = URL(string: "https://www.douyin.com/user/self")!
 
-    /// 当前页面缩放档（DouDuo 同款：桌面版布局宽 760，窄屏等比塞满）
+    /// 当前页面缩放档（DouDuo 同款：桌面版布局按屏宽等比塞满）
     private(set) var zoom: CGFloat = 1.0
+    /// 布局最小宽度。登录页用窄一点（登录框不被压成一条），个人主页用桌面版原宽。
+    private(set) var minWidth: CGFloat = 760
     private(set) var currentMode: DYWebMode = .desktop
 
     private(set) lazy var webView: WKWebView = makeWebView()
@@ -68,8 +70,9 @@ final class DYWebKernel: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     // MARK: - 导航
 
-    func open(_ url: URL, mode: DYWebMode) {
+    func open(_ url: URL, mode: DYWebMode, minWidth: CGFloat = 760) {
         currentMode = mode
+        self.minWidth = minWidth
         webView.customUserAgent = mode.userAgent
         if webView.url?.absoluteString == url.absoluteString {
             applyViewport()
@@ -84,12 +87,15 @@ final class DYWebKernel: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func setZoom(_ value: CGFloat) {
         zoom = value
-        let js = "window.__dy15Zoom = \(value); window.__dy15Fix && window.__dy15Fix(\(value))"
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        pushViewport()
     }
 
     private func applyViewport() {
-        let js = "window.__dy15Zoom = \(zoom); window.__dy15Fix && window.__dy15Fix(\(zoom))"
+        pushViewport()
+    }
+
+    private func pushViewport() {
+        let js = "window.__dy15Zoom = \(zoom); window.__dy15Min = \(minWidth); window.__dy15Fix && window.__dy15Fix(\(zoom), \(minWidth))"
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
@@ -182,11 +188,12 @@ final class DYWebKernel: NSObject, WKNavigationDelegate, WKUIDelegate {
     private static let bootstrapJS = #"""
     (() => {
       if (window.__dy15Boot) return; window.__dy15Boot = true;
-      window.__dy15Fix = (zoom) => {
+      window.__dy15Fix = (zoom, minW) => {
         if (!document.head) return;
         const vw = window.innerWidth || 390;
         const uz = zoom || 1;
-        const L = Math.round(Math.max(vw / uz, 760));
+        const floor = minW || 760;
+        const L = Math.round(Math.max(vw / uz, floor));
         const sc = (vw / L).toFixed(4);
         const want = `width=${L},initial-scale=${sc},minimum-scale=${sc},maximum-scale=3,user-scalable=yes,viewport-fit=cover`;
         let m = document.querySelector('meta[name=viewport]');
@@ -197,8 +204,8 @@ final class DYWebKernel: NSObject, WKNavigationDelegate, WKUIDelegate {
           window.__dy15Rz = setTimeout(() => window.dispatchEvent(new Event('resize')), 60);
         }
       };
-      window.__dy15Fix(1);
-      new MutationObserver(() => window.__dy15Fix(window.__dy15Zoom || 1))
+      window.__dy15Fix(1, 760);
+      new MutationObserver(() => window.__dy15Fix(window.__dy15Zoom || 1, window.__dy15Min || 760))
         .observe(document.documentElement, { childList: true, subtree: true });
       // 视频一律内联播，不弹系统全屏播放器
       document.addEventListener('play', e => {

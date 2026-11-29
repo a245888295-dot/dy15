@@ -44,6 +44,7 @@ struct DYRootView: View {
             DYWebScreen(title: "登录抖音",
                         url: DYWebKernel.loginPage,
                         mode: .desktop,
+                        minWidth: 560,
                         watchLogin: true) {
                 loggedIn = DYClient.shared.isLoggedIn
                 feedToken = UUID()
